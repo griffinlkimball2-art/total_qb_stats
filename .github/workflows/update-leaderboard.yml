@@ -2,8 +2,12 @@ name: Update QB leaderboard
  
 on:
   schedule:
-    - cron: "23 15 * * 2"   # Tuesdays 15:17 UTC = 8:17am Pacific (7:17 in winter)
+    - cron: "23 15 * * 2"   # Tuesdays 15:23 UTC = 8:23am Pacific (7:23 in winter)
   workflow_dispatch:         # "Run workflow" button for manual runs
+    inputs:
+      season:
+        description: "Season to rebuild (runs total_qb_stats_<season>.R)"
+        default: "2026"
   push:
     paths:
       - "total_qb_stats_2026.R"   # rebuild automatically when the script changes
@@ -37,13 +41,20 @@ jobs:
             any::htmlwidgets
             any::htmltools
  
+      # Scheduled and push runs have no input, so they fall back to 2026.
+      # The season goes through an env variable rather than straight into the
+      # command, which is GitHub's recommended way to use inputs safely.
       - name: Run script
-        run: Rscript total_qb_stats_2026.R
+        env:
+          SEASON: ${{ inputs.season || '2026' }}
+        run: Rscript "total_qb_stats_${SEASON}.R"
  
       - name: Commit and push if anything changed
+        env:
+          SEASON: ${{ inputs.season || '2026' }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add index_*.html *.csv
-          git diff --staged --quiet || git commit -m "Weekly leaderboard update"
+          git diff --staged --quiet || git commit -m "Leaderboard update (${SEASON})"
           git push
