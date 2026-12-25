@@ -17,8 +17,8 @@ out_dir      <- "."    # change to wherever you want the CSVs saved
 # -----------------------------------------------------------------------------
 raw <- load_player_stats(seasons = season, summary_level = "week")
 
-# Play-by-play: one row per play. Used for exact season CPOE and to strip
-# spikes and kneels out of the box-score totals.
+# Play-by-play: one row per play. Used for exact season CPOE, success rate,
+# and to strip spikes and kneels out of the box-score totals.
 pbp <- load_pbp(season)
 
 # cpoe is NA on plays with no completion probability (spikes, some throwaways),
@@ -27,6 +27,22 @@ cpoe_exact <- pbp %>%
   filter(season_type == "REG", !is.na(cpoe)) %>%
   group_by(player_id = passer_player_id) %>%
   summarise(cpoe = mean(cpoe), .groups = "drop")
+
+# Success rate: share of a QB's plays with positive EPA (success == 1), the same
+# definition rbsdm.com uses. pass/rush covers dropbacks (incl. sacks and
+# scrambles) and runs; spikes, kneels, penalty plays and 2-pt tries are left out
+# to match the rest of the leaderboard. Each play goes to the QB who threw or ran.
+success_rate <- pbp %>%
+  filter(season_type == "REG",
+         pass == 1 | rush == 1,
+         play_type != "no_play",
+         qb_spike == 0, qb_kneel == 0,
+         two_point_attempt == 0,
+         !is.na(success)) %>%
+  mutate(player_id = coalesce(passer_player_id, rusher_player_id)) %>%
+  filter(!is.na(player_id)) %>%
+  group_by(player_id) %>%
+  summarise(success_rate = mean(success), .groups = "drop")
 
 # Spikes count as pass attempts (incompletions) in the box score.
 # Counted per QB per game so they're only removed from games we keep.
@@ -151,16 +167,17 @@ mutate(
   turnovers     = pass_int + fumbles_lost,
   total_epa     = pass_epa + rush_epa,
   epa_per_play  = total_epa / attempts,
-  net_td_pct    = (total_tds - turnovers) / attempts * 100,   # net TDs per 100 plays
   tany_a        = (pass_yds + rush_yds + 20 * total_tds - 45 * turnovers -
                      sack_yds_lost) / attempts
 ) %>%
   # Attach exact season CPOE from play-by-play (NA if a QB has no valid passes)
   left_join(cpoe_exact, by = "player_id") %>%
+  # Attach success rate from play-by-play (decimal, e.g. 0.483 = 48.3%)
+  left_join(success_rate, by = "player_id") %>%
   # Keep only the final columns, in display order
   select(player, team, games, attempts, comp_pct, cpoe, pass_yds, rush_yds,
          sack_yds_lost, total_net_yds, pass_tds, rush_tds, total_tds,
-         pass_int, fumbles_lost, turnovers, net_td_pct, epa_per_play, tany_a) %>%
+         pass_int, fumbles_lost, turnovers, success_rate, epa_per_play, tany_a) %>%
   arrange(desc(tany_a))
 
 # -----------------------------------------------------------------------------
@@ -269,7 +286,7 @@ table <- reactable(
     pass_int      = colDef(name = "INT", minWidth = 59),
     fumbles_lost  = colDef(name = "FL", minWidth = 50),
     turnovers     = colDef(name = "TO", minWidth = 54),
-    net_td_pct    = colDef(name = "Net TD%", format = colFormat(digits = 2), width = 99),
+    success_rate  = colDef(name = "Success%", format = colFormat(percent = TRUE, digits = 1), width = 99),
     epa_per_play  = colDef(name = "EPA/Play", format = colFormat(digits = 2), width = 99),
     tany_a        = colDef(name = "TANY/A", format = colFormat(digits = 2), width = 90,
                            style = shade("tany_a"))
