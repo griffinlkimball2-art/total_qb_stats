@@ -150,7 +150,10 @@ qb_season <- qb_weekly %>%
   filter(season_type == "REG") %>%
   group_by(player_id, player) %>%
   summarise(
-    team  = last(team),          # most recent team (handles midseason trades)
+    # One team: its abbreviation. Traded/released and signed elsewhere: "2TM",
+    # "3TM", ... (Pro Football Reference style). n_distinct() counts different
+    # teams, so a QB who returns to a former team isn't counted twice.
+    team  = if (n_distinct(team) > 1) paste0(n_distinct(team), "TM") else first(team),
     games = n(),
     across(all_of(stat_cols), sum),
     .groups = "drop"
